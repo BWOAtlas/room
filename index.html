@@ -9,7 +9,8 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);font-family:Bahnschrift,'Bahnschrift Light','Bahnschrift SemiLight',sans-serif;font-size:8.5px;letter-spacing:.04em}
 canvas{display:block;touch-action:none}
-#title{position:fixed;left:14px;top:12px;font-size:13px;font-weight:300;white-space:nowrap;pointer-events:none;letter-spacing:.05em;line-height:1}
+#title{position:fixed;left:max(14px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));font-size:13px;font-weight:300;white-space:nowrap;pointer-events:none;letter-spacing:.05em;line-height:1}
+@media (max-width:760px){#title{white-space:normal;font-size:clamp(10px,3.1vw,12px);line-height:1.3;max-width:calc(100vw - 28px);letter-spacing:.03em}}
 #note{position:fixed;right:14px;bottom:9px;font-size:4.4px;color:#5a5853;letter-spacing:.14em;pointer-events:none}
 #key{position:fixed;right:7px;bottom:26px;font-size:5px;color:#e8e6e1;line-height:1;letter-spacing:.08em;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;z-index:6;transition:right .4s}
 body.code #key{right:calc(min(400px,38vw) + 7px)}
@@ -40,10 +41,11 @@ body.dt #detc,body.dt #detl{opacity:1}
 #detc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;transition:opacity .5s}
 #inh{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);text-align:center;display:none;z-index:5;pointer-events:none;white-space:nowrap}
 body.inh #inh{display:block}
-#inh p{margin:0 0 3px;font-size:7.5px;letter-spacing:.16em;color:#8a8782}
-#inh p.l1{color:#e8e6e1}
-#inh .cam{pointer-events:auto;cursor:pointer;font-size:7px;letter-spacing:.24em;color:#8a8782}
-#inh .cam:hover{color:#fff}
+#inh .cam{pointer-events:auto;cursor:pointer;display:block;padding:6px;line-height:0}
+#inh .cam svg{fill:none;stroke:#8a8782;stroke-width:1}
+#inh .cam:hover svg{stroke:#fff}
+#inh .cam.on svg{stroke:#fff;fill:rgba(255,255,255,.12)}
+#inh .cam.off svg{stroke:#3a3a3a}
 #detl text.s{fill:#8a8782;font-size:6px}
 #detl{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .5s;z-index:2;overflow:visible}
 #detl text{font:300 6.5px Bahnschrift,'Bahnschrift Light','Bahnschrift SemiLight',sans-serif;fill:#e8e6e1;letter-spacing:.14em}
@@ -67,7 +69,7 @@ body.inh #inh{display:block}
 <div id="dock"><button data-mode="exploded">DECONSTRUCT</button><button data-mode="walk">WANDER</button><button data-mode="axo" class="on">OBSERVE</button><button data-mode="code">UNDERSTAND</button><button data-mode="inhabit">INHABIT</button><button class="tg" aria-label="hide or show">–</button></div>
 <div id="code"></div>
 <canvas id="detc"></canvas>
-<div id="inh"><p class="l1"></p><p class="l2"></p><p class="l3"></p><p class="l4"></p><span class="cam">CAMERA</span></div>
+<div id="inh"><span class="cam" role="button" aria-label="camera"><svg viewBox="0 0 22 14" width="22" height="14"><rect x=".6" y="2.6" width="15" height="10.8" rx="1.4"/><path d="M15.6 6.2 21.4 3v8l-5.8-3.2"/><circle cx="8.1" cy="8" r="2.6"/></svg></span></div>
 <svg id="detl"></svg>
 <div id="info"></div>
 <div id="lb"><img alt=""><p></p></div>
@@ -124,7 +126,7 @@ document.body.prepend(gl.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100), persp = new THREE.PerspectiveCamera(66, 1, 0.02, 60);
 let cam = ortho, zoom = 4.3;
-function setOrtho(){ const a = innerWidth/innerHeight; ortho.left = -zoom*a; ortho.right = zoom*a; ortho.top = zoom; ortho.bottom = -zoom; ortho.updateProjectionMatrix(); }
+function setOrtho(){ const a = innerWidth/innerHeight, z = zoom*Math.max(1, .9/a); ortho.left = -z*a; ortho.right = z*a; ortho.top = z; ortho.bottom = -z; ortho.updateProjectionMatrix(); }   // on a narrow screen (a phone upright) the whole room stays in view
 function resize(){ const w = innerWidth, h = innerHeight; gl.setSize(w, h); persp.aspect = w/h; persp.updateProjectionMatrix(); setOrtho();
   const cw = document.body.classList.contains('code') ? Math.min(400, innerWidth*0.38) : 0;
   for (const c of [persp, ortho]) { if (cw) c.setViewOffset(w, h, cw/2, 0, w, h); else c.clearViewOffset(); }
@@ -802,10 +804,7 @@ function inhTick(dt, now){
   inhLast = PAIR && PAIR.t ? 'pair' : n0 ? n0.code : null;
   AFOCUS = n0 ? (REC2A[n0.record_id] ?? -1) : -1;
   topoNow = VIS[0].p && VIS[1].p ? 'D' : 'R';
-  const L1 = n0 ? `${n0.code} · ${n0.architect} · ${n0.project}${n0.sheet ? ' ' + n0.sheet : ''} · ${n0.date} · ${n0.threads.length} threads` : (CAMON ? 'the camera sees no movement' : 'move over the floor of the room');
-  const L2 = famNow ? `${MOVE[famNow]} → ${M.families[famNow].value} · ${FAMSEL[famNow].a} Aalto · ${FAMSEL[famNow].s} Siza` : 'movement: fast and oblique · slow along a wall · curving · still';
-  const L3 = PAIR ? (PAIR.t ? `between the two visitors: ${PAIR.t.no} · ${(PAIR.t.kinds || [PAIR.t.cat]).map(k => M.labels[k] || k).join(', ')}` : `between the two visitors: no thread joins ${PAIR.a.code} and ${PAIR.b.code}`) : (VIS[1].p ? '' : 'click the floor to leave a second visitor');
-  $('#inh .l1').textContent = L1; $('#inh .l2').textContent = L2; $('#inh .l3').textContent = L3; $('#inh .l4').textContent = 'atlas: ' + TNAME[topoNow]; $('#inh .cam').textContent = INHMSG || (CAMON ? 'CAMERA ON' : 'CAMERA'); }
+  const cm = $('#inh .cam'); cm.classList.toggle('on', CAMON); cm.classList.toggle('off', !!INHMSG); }
 let inhLast = null;
 $('#inh .cam').onclick = camToggle;
 // ---------- loop ----------
