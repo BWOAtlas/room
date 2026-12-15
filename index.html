@@ -211,12 +211,12 @@ const BRAID = (() => { const c = document.createElement('canvas'); c.width = 64;
   for (let k = -2; k < 4; k++) { x.lineWidth = 2.2; x.strokeStyle = 'rgba(0,0,0,.4)'; x.beginPath(); x.moveTo(k*32, 0); x.lineTo(k*32 + 64, 32); x.stroke(); x.strokeStyle = 'rgba(0,0,0,.28)'; x.beginPath(); x.moveTo(k*32 + 64, 0); x.lineTo(k*32, 32); x.stroke();
     x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.3)'; x.beginPath(); x.moveTo(k*32 + 5, 0); x.lineTo(k*32 + 69, 32); x.stroke(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; })();
-function cordGeo(pts, perD, ball){ const cur = new THREE.CatmullRomCurve3(pts.map(p => V(...p)), false, 'centripetal'), len = cur.getLength();
-  let g = new THREE.TubeGeometry(cur, Math.max(16, Math.round(len*perD)), .48, 6, false);
-  if (ball) { const s = new THREE.SphereGeometry(.56, 10, 7), c = new THREE.SphereGeometry(.48, 8, 6); s.translate(...pts[pts.length - 1]); c.translate(...pts[0]); g = mergeGeometries([g.toNonIndexed(), s.toNonIndexed(), c.toNonIndexed()]); }
-  return [g, len]; }
+function cordGeo(pts, perD, ball, rs = 6){ const cur = new THREE.CatmullRomCurve3(pts.map(p => V(...p)), false, 'centripetal'), len = cur.getLength();
+  const segs = Math.max(16, Math.round(len*perD)); let g = new THREE.TubeGeometry(cur, segs, .48, rs, false);
+  if (ball) { const s = new THREE.SphereGeometry(.56, rs > 6 ? 24 : 10, rs > 6 ? 16 : 7), c = new THREE.SphereGeometry(.48, rs > 6 ? 24 : 8, rs > 6 ? 16 : 6); s.translate(...pts[pts.length - 1]); c.translate(...pts[0]); g = mergeGeometries([g.toNonIndexed(), s.toNonIndexed(), c.toNonIndexed()]); }
+  return [g, len, cur, segs, rs]; }
 function cordMat(len){ const m = BRAID.clone(); m.repeat.set(len/1.5, 2); m.needsUpdate = true; return new THREE.MeshMatcapMaterial({matcap:MCAP, map:m}); }
-const [G8, L8] = cordGeo(KN.fig8, 2.6, true), [GT, LTL] = cordGeo(KN.taut, 2.2, true);
+const [G8, L8] = cordGeo(KN.fig8, 2.6, true), [GT, LTL] = cordGeo(KN.taut, 2.2, true), G8DA = cordGeo(KN.fig8, 10, true, 20), G8D = G8DA[0];   // G8D: the same knot, finer, for the detail circles
 const nodeOfAnchor = {}; for (const n of M.nodes) for (const k of n.anchors) nodeOfAnchor[k] = n;
 const F8 = [], holeUse = {};
 const plateN = n => V(Math.sin(n.face*Math.PI/180), 0, Math.cos(n.face*Math.PI/180));
@@ -678,7 +678,7 @@ function walkStep(f, s){ const fw = V(-Math.sin(yaw), 0, -Math.cos(yaw)), rt = V
 const DETL = $('#detl'), PJ = new THREE.Vector3();
 const nTop = M.anchors.filter(a => a.kind === 'top'), nFl = M.anchors.filter(a => a.kind === 'floor');
 const swi = arr => arr.reduce((b, v, i) => (-v[0] + v[2] > -arr[b][0] + arr[b][2] ? i : b), 0);
-const gd = new THREE.WebGLRenderer({canvas:$('#detc'), antialias:true, alpha:true}); gd.setPixelRatio(Math.min(devicePixelRatio, 2)); gd.setClearColor(0x000000, 0); gd.autoClear = false;
+const gd = new THREE.WebGLRenderer({canvas:$('#detc'), antialias:true, alpha:true}); gd.setPixelRatio(Math.min(3, Math.max(2, devicePixelRatio*1.5))); gd.setClearColor(0x000000, 0); gd.autoClear = false;
 const sizeDet = () => gd.setSize(innerWidth, innerHeight, false); sizeDet(); addEventListener('resize', sizeDet);
 const DINK = 0xe8e6e1, DRES = {value:new THREE.Vector2(100, 100)}, DLM = [], DCAM = new THREE.OrthographicCamera();
 // a solid hides what lies behind it but draws nothing; its outline is a hull pushed out by a fixed width on the screen
@@ -687,14 +687,24 @@ const hull = new THREE.ShaderMaterial({side:THREE.BackSide, uniforms:{lw:{value:
   vertexShader:`uniform float lw; uniform vec2 res; void main(){ vec4 c = projectionMatrix*modelViewMatrix*vec4(position, 1.); vec2 d = (projectionMatrix*vec4(normalize(normalMatrix*normal), 0.)).xy; float l = length(d); if (l > 1e-6) c.xy += d/l*lw*2./res*c.w; gl_Position = c; }`,
   fragmentShader:`uniform vec3 col; void main(){ gl_FragColor = vec4(col, 1.); }`});
 // the lay of the braid, as fine lines on the cord's surface
-const LAY = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 32; const x = c.getContext('2d'); x.strokeStyle = 'rgba(232,230,225,.5)'; x.lineWidth = 1.3;
-  for (let k = -2; k < 4; k++) { x.beginPath(); x.moveTo(k*32, 0); x.lineTo(k*32 + 64, 32); x.stroke(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; })();
+const LAY = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.strokeStyle = 'rgba(232,230,225,.5)'; x.lineWidth = 5;
+  for (let k = -2; k < 4; k++) { x.beginPath(); x.moveTo(k*128, 0); x.lineTo(k*128 + 256, 128); x.stroke(); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; })();
 const DET = [];
-function solid(d, geo, mtx, len, hullGeo, bound, col){ const add = (g, m, ro) => { const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; o.matrix.copy(mtx); o.renderOrder = ro; d.g.add(o); return o; };
-  let hm = hull; if (col !== undefined) { hm = hull.clone(); hm.uniforms.res = DRES; hm.uniforms.lw = hull.uniforms.lw; hm.uniforms.col = {value:new THREE.Color(col)}; }
+function solid(d, geo, mtx, len, hullGeo, bound, col, lw){ const add = (g, m, ro) => { const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; o.matrix.copy(mtx); o.renderOrder = ro; d.g.add(o); return o; };
+  let hm = hull; if (col !== undefined || lw) { hm = hull.clone(); hm.uniforms.res = DRES; hm.uniforms.lw = lw ? {value:lw} : hull.uniforms.lw; hm.uniforms.col = {value:new THREE.Color(col === undefined ? DINK : col)}; }
   add(geo, occl, 0); add(hullGeo || geo, hm, 1);
   if (len) { const t = LAY.clone(); t.repeat.set(len/2.2, 1); t.needsUpdate = true; add(geo, new THREE.MeshBasicMaterial({map:t, transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2}), 2); }
   if (bound) { const p = geo.attributes.position; for (let k = 0; k < p.count; k += 3) { const v = V(p.getX(k), p.getY(k), p.getZ(k)).applyMatrix4(mtx); if (bound === true || bound(v)) d.pts.push(v); } } }
+// each knot in a detail is tied again and again: the cord runs along its path from the eyelet (or the plate) to its end, then rests
+const KANIM = [], tipGeo = new THREE.SphereGeometry(.48, 20, 14);
+function animKnot(d, A, mtx, len, bound, col, phase, lw){ const g = A[0].clone(); solid(d, g, mtx, len, null, bound, col, lw);
+  const hm = hull.clone(); hm.uniforms.res = DRES; hm.uniforms.lw = lw ? {value:lw} : hull.uniforms.lw; hm.uniforms.col = {value:new THREE.Color(col === undefined ? DINK : col)};
+  const tip = [new THREE.Mesh(tipGeo, occl), new THREE.Mesh(tipGeo, hm)]; tip.forEach((o, k) => { o.matrixAutoUpdate = false; o.renderOrder = k; d.g.add(o); });
+  KANIM.push({g, cur:A[2], segs:A[3], rs:A[4], mtx, tip, phase}); }
+const KP = 6.5, KTIE = 4.2;   // seconds: one tying, of which KTIE running along the path and the rest at rest
+function kanimTick(time){ for (const a of KANIM) { const u = Math.min(1, (((time + a.phase) % KP) + KP) % KP/KTIE), e = u < 1 ? u*u*(3 - 2*u) : 1, j = Math.max(1, Math.round(e*a.segs));
+  if (u >= 1) { a.g.setDrawRange(0, Infinity); a.tip.forEach(o => o.visible = false); continue; }
+  a.g.setDrawRange(0, j*a.rs*6); const p = a.cur.getPointAt(j/a.segs); a.tip.forEach(o => { o.visible = true; o.matrix.copy(a.mtx).multiply(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)); }); } }
 function dfat(d, pts, dashed){ const g = new LineSegmentsGeometry(); g.setPositions(pts.flatMap(v => [v.x, v.y, v.z]));
   const m = new LineMaterial({color:DINK, linewidth:dashed ? .6 : .75, worldUnits:false, dashed, dashSize:.0022, gapSize:.0016, transparent:true, opacity:dashed ? .8 : 1}); DLM.push(m);
   const l = new LineSegments2(g, m); l.computeLineDistances(); l.renderOrder = 3; d.g.add(l); }
@@ -710,16 +720,19 @@ const M4 = new THREE.Matrix4();
 // how a drawing is held: one plate seen from the front, every line tied to it through its own eyelet, each going off towards where it is tied
 function dcol(d, pts, color, w, dashed){ const g = new LineSegmentsGeometry(); g.setPositions(pts.flatMap(v => [v.x, v.y, v.z]));
   const m = new LineMaterial({color, linewidth:w, worldUnits:false, dashed:!!dashed, dashSize:.006, gapSize:.004, transparent:true, opacity:1}); DLM.push(m);
-  const l = new LineSegments2(g, m); l.computeLineDistances(); l.renderOrder = 4; d.g.add(l); }
+  const l = new LineSegments2(g, m); l.computeLineDistances(); l.renderOrder = 4; d.g.add(l);
+  // where the cord runs behind the plate (through the eyelet, on to the far side) it is drawn dashed, as a hidden line
+  const mh = new LineMaterial({color, linewidth:w*.8, worldUnits:false, dashed:true, dashSize:.0012, gapSize:.0009, transparent:true, opacity:.9, depthWrite:false}); mh.depthFunc = THREE.GreaterDepth; DLM.push(mh);
+  const lh = new LineSegments2(g, mh); lh.computeLineDistances(); lh.renderOrder = 5; d.g.add(lh); }
 // the taut-line hitch opened: the same path as the knot in use, loosened so that every crossing can be read (as in the sheet)
-{ const [GO, LO] = cordGeo(KN.taut_open, 2.2, true), i = Math.min(nFl.length - 1, swi(nFl.map(a => a.p_tie || a.p)) + 7), an = nFl[i], f = ringFrame(an, 1);
+{ const GOA = cordGeo(KN.taut_open, 10, true, 20), [GO, LO] = GOA, i = Math.min(nFl.length - 1, swi(nFl.map(a => a.p_tie || a.p)) + 7), an = nFl[i], f = ringFrame(an, 1);
   const d = detail('tautOpen', L.floorAnchors, f.p, ['TAUT-LINE HITCH', ''], [0, -1.6]);
   const tm = new THREE.Matrix4().makeBasis(f.X, f.Y, f.Z).scale(V(CORD_A, CORD_A, CORD_A)).setPosition(f.p); d.view = knotView(tm, -.28, .5, false);
-  solid(d, GO, tm, LO, null, v => { const dd = v.distanceTo(f.p); return dd > 7*CORD_A && dd < 26*CORD_A; }); tubeSeg(d, f.p, f.X, D.tube/2, .04); }
+  animKnot(d, GOA, tm, LO, v => v.distanceTo(f.p) < 30*CORD_A, undefined, 0); tubeSeg(d, f.p, f.X, D.tube/2, .04); }
 // figure-8 stopper behind the eyelet of a fragment's plate
 { const ti = swi(M.threads.map(t => t.cords[0].ha)), t = M.threads[ti], c0 = t.cords[0], H = V(...c0.ha), n = byCode[t.a], i = f8P.findIndex(f => f.n === n && f.h.distanceTo(H) < 1e-9);
   const d = detail('fig8', L.rhizome, H, ['FIGURE-8 STOPPER', ''], [0, 0]);
-  K8P.getMatrixAt(i, M4); d.view = knotView(M4, 1.57, .12, false); solid(d, G8, M4.clone(), L8, null, true);
+  K8P.getMatrixAt(i, M4); d.view = knotView(M4, 1.57, .12, false); animKnot(d, G8DA, M4.clone(), L8, true, undefined, 2.1);
   const nr = plateN(n), fa = n.face*Math.PI/180, q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(Math.cos(fa), 0, -Math.sin(fa)), V(0, 1, 0), nr));
   const pm = new THREE.Matrix4().compose(H, q, V(1, 1, 1)), box = new THREE.BoxGeometry(.024, .018, .0022), o = new THREE.Mesh(box, occl); o.matrixAutoUpdate = false; o.matrix.copy(pm); d.g.add(o);
   const e = new THREE.EdgesGeometry(box).attributes.position, ep = []; for (let k = 0; k < e.count; k++) ep.push(V(e.getX(k), e.getY(k), e.getZ(k)).applyMatrix4(pm)); dfat(d, ep, false);
@@ -728,13 +741,15 @@ function dcol(d, pts, color, w, dashed){ const g = new LineSegmentsGeometry(); g
 // taut-line hitch on the floor ring, the anchor cord rising to its fragment
 { const t = M.threads.find(t => t.no === 'T335') || M.threads.find(t => t.cords.length >= 3), n = byCode[t.a], f_ = n.face*Math.PI/180, nr = V(Math.sin(f_), 0, Math.cos(f_)), ux = V(Math.cos(f_), 0, -Math.sin(f_));
   const HS = t.cords.map(c => V(...c.ha)), mid = HS.reduce((m, v) => m.add(v), V()).multiplyScalar(1/HS.length), d = detail('cords', L.rhizome, mid, ['A FIGURE-8 FOR EACH CORD', ''], [0, 1.6]);
-  const B = new THREE.Matrix4().makeBasis(ux, V(0, 1, 0), nr); solid(d, new THREE.BoxGeometry(n.plate[0], n.plate[1], .002), B.clone().setPosition(V(...n.pos)), 0, null, v => v.distanceTo(mid) < .02);
-  const pull = V(...t.cords[0].hb).sub(HS[0]).dot(nr) >= 0 ? 1 : -1;
+  const pull = V(...t.cords[0].hb).sub(HS[0]).dot(nr) >= 0 ? 1 : -1, Y_ = V(0, 1, 0);
+  const pb = new THREE.BoxGeometry(n.plate[0], n.plate[1], .002), pmx = new THREE.Matrix4().makeBasis(ux, Y_, nr).setPosition(V(...n.pos)), po = new THREE.Mesh(pb, occl); po.matrixAutoUpdate = false; po.matrix.copy(pmx); d.g.add(po);
+  const pe = new THREE.EdgesGeometry(pb).attributes.position, pep = []; for (let k = 0; k < pe.count; k++) pep.push(V(pe.getX(k), pe.getY(k), pe.getZ(k)).applyMatrix4(pmx)); dcol(d, pep, DINK, 1.15, false);
+  const rim = (c, r) => { const o = []; for (let i = 0; i < 48; i++) { const a0 = i/48*Math.PI*2, a1 = (i + 1)/48*Math.PI*2; o.push(c.clone().addScaledVector(ux, r*Math.cos(a0)).addScaledVector(Y_, r*Math.sin(a0)), c.clone().addScaledVector(ux, r*Math.cos(a1)).addScaledVector(Y_, r*Math.sin(a1))); } return o; };
   t.cords.forEach((c, j) => { const H = HS[j], col = new THREE.Color(CAT[c.kind]).getHex(), i = f8P.findIndex(f => f.n === n && f.h.distanceTo(H) < 1e-9);
-    for (const sg of [-1, 1]) solid(d, new THREE.TorusGeometry(.00175, .00075, 12, 32), new THREE.Matrix4().makeBasis(ux, V(0, 1, 0), nr).setPosition(H.clone().addScaledVector(nr, sg*.0011)), 0);
-    if (i >= 0) { K8P.getMatrixAt(i, M4); solid(d, G8, M4.clone(), L8, null, true, col); }
-    dcol(d, [H.clone(), H.clone().addScaledVector(V(...c.hb).sub(H).normalize(), .05)], col, 1.1, false); });
-  d.view = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ux.clone().multiplyScalar(-pull), V(0, 1, 0), nr.clone().multiplyScalar(-pull)).multiply(new THREE.Matrix4().makeRotationY(.6))); }
+    for (const sg of [-1, 1]) { const c_ = H.clone().addScaledVector(nr, sg*.00125); dcol(d, [...rim(c_, sg === pull ? .0025 : .002), ...rim(c_, .001)], DINK, .95, false); }   // flange Ø5 on the side the cord leaves, rolled end Ø4 on the knot side, hole Ø2
+    if (i >= 0) { K8P.getMatrixAt(i, M4); animKnot(d, G8DA, M4.clone(), L8, true, col, 4.2 - j*.7, 1.25); }
+    dcol(d, [H.clone(), H.clone().addScaledVector(V(...c.hb).sub(H).normalize(), .05)], col, 1.1, false); d.pts.push(H.clone().addScaledVector(V(...c.hb).sub(H).normalize(), .013)); });
+  d.view = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ux.clone().multiplyScalar(-pull), V(0, 1, 0), nr.clone().multiplyScalar(-pull)).multiply(new THREE.Matrix4().makeRotationY(.9))); }
 for (const d of DET) { const sp = new THREE.Sphere().setFromPoints(d.pts); d.c = sp.center; d.R = sp.radius*1.06; d.pts = null; }
 // the layers named along the vertical, each label tied to the element of its layer that stands furthest right on the screen
 const ringPts = y => Array.from({length:72}, (_, i) => V(D.r*Math.cos(i*Math.PI/36), y, D.r*Math.sin(i*Math.PI/36)));
@@ -748,8 +763,9 @@ const LAYERS = [[L.proj, Object.values(M.projectors).map(p => V(...p.lens)), `3 
 const toScreen = (grp, v) => { PJ.copy(v); grp.localToWorld(PJ); PJ.project(cam); return [(PJ.x + 1)/2*innerWidth, (1 - PJ.y)/2*innerHeight]; };
 let gdOn = false; const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 function detTick(){
+  kanimTick(performance.now()/1000);
   if (mode !== 'exploded' && explode < .02) { if (gdOn) { gd.setScissorTest(false); gd.clear(); gdOn = false; } if (DETL.innerHTML) DETL.innerHTML = ''; return; }
-  const W = innerWidth, H = innerHeight, S = Math.round(clampN(H*.12, 84, 118)); DRES.value.set(S, S); for (const m of DLM) m.resolution.set(S, S);
+  const W = innerWidth, H = innerHeight, S = Math.round(clampN(H*.2, 130, 200)); DRES.value.set(S, S); for (const m of DLM) m.resolution.set(S, S);
   gd.setScissorTest(false); gd.clear(); gd.setScissorTest(true); gdOn = true;
   let h = ''; const mk = [], GS = DET.map(d => toScreen(d.grp, d.at)), colX = Math.max(S/2 + 40, Math.min(W*.085, Math.min(...GS.map(g => g[0])) - Math.max(300, W*.2)));
   const CY = DET.map((d, k) => GS[k][1] + d.off[1]*S), ord = CY.map((y, k) => k).sort((a, b) => CY[a] - CY[b]), gap = S + 40;
@@ -843,7 +859,7 @@ resize();
 let last = performance.now(), tick = 0; const t0 = performance.now(), FRU = new THREE.Frustum(), PM = new THREE.Matrix4();
 // DECONSTRUCT opens with the montage of the installation, in the order of the build: discs and floor ring, posts and top ring,
 // the plates, the main ropes (1° layer to the top ring, then 3° layer to the floor ring), then the coloured cords one by one, the projectors
-const ASM = {on:false, t:0, frozen:false}, ASMQ = [['floorRing', 0, 1.3], ['topRing', .8, 2.2], ['rhizome', 2.3, 3.5], ['topAnchors', 3.6, 4.9], ['floorAnchors', 5.0, 6.3], ['cords', 6.4, 9.8], ['proj', 9.9, 11.0]];
+const ASM = {on:false, t:0, frozen:false}, ASMQ = [['floorRing', 0, 1.3], ['topRing', .8, 2.2], ['rhizome', 2.3, 3.5], ['topAnchors', 3.6, 4.9], ['floorAnchors', 5.0, 6.3], ['cords', 6.4, 9.8], ['proj', 9.9, 11.0]].map(([k, a, b]) => [k, a*.55, b*.55]);
 const asmEase = u => u <= 0 ? 0 : u >= 1 ? 1 : 1 - Math.pow(1 - u, 3);
 function asmStart(){ ASM.on = true; ASM.t = 0; }
 function asmEnd(){ ASM.on = false; for (const [k] of ASMQ) if (L[k]) L[k].visible = true; for (const l of threadLines) l.visible = true; }
@@ -853,8 +869,8 @@ function asmApply(dt){ if (!ASM.frozen) ASM.t += dt; const t = ASM.t;
     const g = L[k]; g.visible = u > 0; g.position.y += (1 - asmEase(u))*.9; }
   if (t > ASMQ[ASMQ.length - 1][2] + .2) asmEnd(); }
 function frameLoop(now){
-  const dt = Math.max(0, Math.min(.05, (now - last)/1000)); last = now; const time = Math.max(0, (now - t0)/1000);
-  explode += (exTarget - explode)*Math.min(1, dt*3.5); fold += (foldTarget - fold)*Math.min(1, dt*2.5); for (const w of WALLS) w.pv.rotation.set(-fold*Math.PI/2, w.rotY, 0, 'YXZ'); for (const g of Object.values(L)) g.position.copy(g.userData.ex).multiplyScalar(explode); if (ASM.on) asmApply(dt);
+  const dt = Math.max(0, Math.min(.05, (now - last)/1000)), dtw = Math.max(0, Math.min(.25, (now - last)/1000)); last = now; const time = Math.max(0, (now - t0)/1000);
+  explode += (exTarget - explode)*Math.min(1, dt*3.5); fold += (foldTarget - fold)*Math.min(1, dt*2.5); for (const w of WALLS) w.pv.rotation.set(-fold*Math.PI/2, w.rotY, 0, 'YXZ'); for (const g of Object.values(L)) g.position.copy(g.userData.ex).multiplyScalar(explode); if (ASM.on) asmApply(dtw);
   if (mode === 'walk') { const sp = 1.3*dt; let f = 0, s = 0; if (keys.w || keys.arrowup) f += sp; if (keys.s || keys.arrowdown) f -= sp; if (keys.a || keys.arrowleft) s -= sp; if (keys.d || keys.arrowright) s += sp; if (f || s) walkStep(f, s);
     persp.position.copy(pos); persp.rotation.set(pitch, yaw, 0, 'YXZ'); }
   else { if (Math.abs(zoomGoal - zoom) > 1e-4 || TG.distanceTo(TGgoal) > 1e-4) { const k = Math.min(1, dt*4); zoom += (zoomGoal - zoom)*k; TG.lerp(TGgoal, k); setOrtho(); }
